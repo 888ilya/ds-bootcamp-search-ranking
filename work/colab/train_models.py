@@ -98,23 +98,30 @@ def _prepare_arrays(
 
     cat_idx = feat_cols.index("category")
 
-    X_tr = df_tr.select(feat_cols).to_numpy().astype(np.float32, copy=False)
-    X_te = df_te.select(feat_cols).to_numpy().astype(np.float32, copy=False)
     y_tr = df_tr["target"].to_numpy().astype(np.int32)
     days_tr = df_tr["day"].to_numpy().astype(np.int32)
 
-    # Contiguous integer search codes (both df_tr and df_te are sorted by search_id)
     tr_sids = df_tr["search_id"].to_numpy()
     tr_change = np.empty(len(tr_sids), dtype=bool)
     tr_change[0] = False
     tr_change[1:] = tr_sids[1:] != tr_sids[:-1]
     search_codes_tr = np.cumsum(tr_change, dtype=np.int32)
+    del tr_sids, tr_change
+
+    X_tr = df_tr.select(feat_cols).to_numpy().astype(np.float32, copy=False)
+    del df_tr
+    gc.collect()
 
     te_sids = df_te["search_id"].to_numpy()
     te_change = np.empty(len(te_sids), dtype=bool)
     te_change[0] = False
     te_change[1:] = te_sids[1:] != te_sids[:-1]
     search_codes_te = np.cumsum(te_change, dtype=np.int32)
+    del te_sids, te_change
+
+    X_te = df_te.select(feat_cols).to_numpy().astype(np.float32, copy=False)
+    del df_te
+    gc.collect()
 
     return X_tr, y_tr, days_tr, search_codes_tr, X_te, search_codes_te, feat_cols, cat_idx
 
@@ -319,10 +326,6 @@ def train_catboost_ranker(
     test_pred = np.zeros(len(X_te), dtype=np.float32)
     days = sorted(np.unique(days_tr).tolist())
 
-    # Convert category column to int inside a copy or pass as float32 -> CatBoost requires int/str for cat_features
-    # Passing category as numeric (we already have cat OOF-TE and cat calibrations) avoids CatBoost float-cat issues!
-    test_pool = Pool(data=X_te, group_id=sc_te)
-
     for fold_day in days:
         val_mask = days_tr == fold_day
         tr_mask = ~val_mask
@@ -353,16 +356,19 @@ def train_catboost_ranker(
             model.fit(tr_pool, eval_set=val_pool, use_best_model=True)
 
         oof[val_mask] = model.predict(val_pool).astype(np.float32)
-        test_pred += model.predict(test_pool).astype(np.float32) / len(days)
-
-        fold_ndcg = compute_ndcg10(sc_tr[val_mask], y_tr[val_mask], oof[val_mask])
-        print(f"[CatBoost] Day {fold_day} | best_iter={model.get_best_iteration()} | NDCG@10={fold_ndcg:.6f}")
-
-        del tr_pool, val_pool, model
+        del tr_pool, val_pool
         gc.collect()
 
-    del test_pool
-    gc.collect()
+        test_pool = Pool(data=X_te, group_id=sc_te)
+        test_pred += model.predict(test_pool).astype(np.float32) / len(days)
+        del test_pool
+
+        fold_ndcg = compute_ndcg10(sc_tr[val_mask], y_tr[val_mask], oof[val_mask])
+        print(f"[CatBoost] Day {fold_day} | best_iter={model.get_best_iteration()} | NDCG@10={fold_ndcg:.6f}", flush=True)
+
+        del model
+        gc.collect()
+
     np.save(oof_path, oof)
     np.save(test_path, test_pred)
     return oof, test_pred
@@ -390,8 +396,6 @@ def train_xgb_ranker(
     oof = np.zeros(len(y_tr), dtype=np.float32)
     test_pred = np.zeros(len(X_te), dtype=np.float32)
     days = sorted(np.unique(days_tr).tolist())
-
-    dtest = xgb.DMatrix(X_te, qid=sc_te)
 
     for fold_day in days:
         val_mask = days_tr == fold_day
@@ -426,16 +430,19 @@ def train_xgb_ranker(
         )
 
         oof[val_mask] = model.predict(dval, iteration_range=(0, model.best_iteration + 1)).astype(np.float32)
-        test_pred += model.predict(dtest, iteration_range=(0, model.best_iteration + 1)).astype(np.float32) / len(days)
-
-        fold_ndcg = compute_ndcg10(sc_tr[val_mask], y_tr[val_mask], oof[val_mask])
-        print(f"[XGBoost] Day {fold_day} | best_iter={model.best_iteration} | NDCG@10={fold_ndcg:.6f}")
-
-        del dtrain, dval, model
+        del dtrain, dval
         gc.collect()
 
-    del dtest
-    gc.collect()
+        dtest = xgb.DMatrix(X_te, qid=sc_te)
+        test_pred += model.predict(dtest, iteration_range=(0, model.best_iteration + 1)).astype(np.float32) / len(days)
+        del dtest
+
+        fold_ndcg = compute_ndcg10(sc_tr[val_mask], y_tr[val_mask], oof[val_mask])
+        print(f"[XGBoost] Day {fold_day} | best_iter={model.best_iteration} | NDCG@10={fold_ndcg:.6f}", flush=True)
+
+        del model
+        gc.collect()
+
     np.save(oof_path, oof)
     np.save(test_path, test_pred)
     return oof, test_pred

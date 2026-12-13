@@ -404,20 +404,40 @@ def compute_gpu_embeddings_similarity(
 
     is_e5 = "e5" in model_name.lower()
     q_emb = encode_texts(q_clean, prefix="query: " if is_e5 else "")
-    t_emb = encode_texts(t_clean, prefix="passage: " if is_e5 else "")
+    del q_clean
 
-    del model, tokenizer
-    torch.cuda.empty_cache()
-
+    # Process titles in chunks of 500k unique titles so t_emb stays ~312 MB in RAM
     n = len(q_idx)
     sim = np.zeros(n, dtype=np.float32)
-    chunk_size = 250_000
-    for start in range(0, n, chunk_size):
-        end = min(start + chunk_size, n)
-        qe = q_emb[q_idx[start:end]].astype(np.float32)
-        te = t_emb[t_idx[start:end]].astype(np.float32)
-        sim[start:end] = np.sum(qe * te, axis=1)
+    n_t = len(t_clean)
+    t_order = np.argsort(t_idx, kind="mergesort")
+    t_sorted = t_idx[t_order]
 
-    del q_emb, t_emb
+    title_block = 500_000
+    pair_chunk = 250_000
+    t_prefix = "passage: " if is_e5 else ""
+
+    for t_start in range(0, n_t, title_block):
+        t_end = min(t_start + title_block, n_t)
+        print(f"[GPU Emb] Encoding titles {t_start:,}..{t_end:,} / {n_t:,}...")
+        t_emb_block = encode_texts(t_clean[t_start:t_end], prefix=t_prefix)
+
+        lo = int(np.searchsorted(t_sorted, t_start, side="left"))
+        hi = int(np.searchsorted(t_sorted, t_end, side="left"))
+        if hi > lo:
+            row_ids = t_order[lo:hi]
+            local_t = t_sorted[lo:hi] - t_start
+            local_q = q_idx[row_ids]
+            for s in range(0, len(row_ids), pair_chunk):
+                e = min(s + pair_chunk, len(row_ids))
+                qe = q_emb[local_q[s:e]].astype(np.float32)
+                te = t_emb_block[local_t[s:e]].astype(np.float32)
+                sim[row_ids[s:e]] = np.sum(qe * te, axis=1)
+
+        del t_emb_block
+        gc.collect()
+
+    del q_emb, t_clean, t_order, t_sorted, model, tokenizer
+    torch.cuda.empty_cache()
     gc.collect()
     return sim

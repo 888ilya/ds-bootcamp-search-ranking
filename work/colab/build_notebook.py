@@ -87,9 +87,9 @@ def main() -> None:
 
     cells.append(
         code_cell(
-            "import subprocess, sys\n\n"
+            "import os, subprocess, sys\n\n"
             "cmd = [\n"
-            "    sys.executable, 'run_pipeline.py',\n"
+            "    sys.executable, '-u', 'run_pipeline.py',\n"
             "    '--work-dir', str(WORK_DIR),\n"
             "    '--emb-model', EMB_MODEL,\n"
             "    '--models', *MODELS,\n"
@@ -98,8 +98,15 @@ def main() -> None:
             "    cmd.extend(['--data-dir', str(DATA_DIR)])\n"
             "if not USE_GPU_EMB:\n"
             "    cmd.append('--no-gpu-emb')\n\n"
-            "print('Running:', ' '.join(cmd))\n"
-            "subprocess.run(cmd, check=True)\n"
+            "print('Running:', ' '.join(cmd), flush=True)\n"
+            "env = dict(os.environ, PYTHONUNBUFFERED='1')\n"
+            "proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=env)\n"
+            "assert proc.stdout is not None\n"
+            "for line in proc.stdout:\n"
+            "    print(line, end='', flush=True)\n"
+            "rc = proc.wait()\n"
+            "if rc != 0:\n"
+            "    raise RuntimeError(f'run_pipeline.py failed with exit code {rc}')\n"
         )
     )
 
