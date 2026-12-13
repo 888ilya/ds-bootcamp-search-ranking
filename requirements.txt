@@ -1,0 +1,11 @@
+numpy
+pandas
+polars
+pyarrow
+scipy
+scikit-learn
+lightgbm
+catboost
+xgboost
+transformers
+torch

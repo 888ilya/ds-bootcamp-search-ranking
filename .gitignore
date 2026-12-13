@@ -1,0 +1,26 @@
+# Исходные данные конкурса (не загружаются в репозиторий, включая крупные .csv.gz/.csv)
+DS Bootcamp Classic ML + LLM 27w1/
+
+# Виртуальные окружения и кэши Python
+work/.venv/
+.venv/
+venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# Артефакты обучения, кэши признаков и файлы сабмита
+*.parquet
+*.npy
+*.npz
+*.pkl
+*.joblib
+submission*.csv
+submission*.txt
+work_out/
+catboost_info/
+
+# Системные и IDE файлы
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
