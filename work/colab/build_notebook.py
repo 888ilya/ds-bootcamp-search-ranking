@@ -60,15 +60,16 @@ def main() -> None:
         code_cell(
             "!nvidia-smi || true\n"
             "!free -h\n"
-            "!pip -q install -U polars lightgbm catboost xgboost scikit-learn scipy transformers\n"
+            "!pip -q install catboost\n"
         ),
         code_cell(
-            "# Настройки запуска\n"
+            "# Быстрая конфигурация (~10-15 мин на T4 GPU) для скорого первого сабмита.\n"
+            "# Для максимального скора (v2) можно поставить USE_GPU_EMB = True и добавить 'lgb_rank', 'lgb_dual'.\n"
             "USE_GOOGLE_DRIVE = True          # True — искать данные на Google Диске и сохранять чекпоинты туда же\n"
             "DATA_DIR = None                  # Можно указать путь вручную, например '/content/drive/MyDrive/bootcamp'\n"
-            "USE_GPU_EMB = True               # True — добавить семантическое сходство query-title через rubert-tiny2 на GPU\n"
+            "USE_GPU_EMB = False              # False = быстрые BM25 + TF-IDF + SVD без долгого прогона BERT\n"
             "EMB_MODEL = 'cointegrated/rubert-tiny2'\n"
-            "MODELS = ['lgb_rank', 'lgb_dual', 'catboost', 'xgboost']\n\n"
+            "MODELS = ['xgboost', 'catboost'] # Оба обучаются на T4 GPU за ~8-12 минут\n\n"
             "from pathlib import Path\n"
             "if USE_GOOGLE_DRIVE:\n"
             "    from google.colab import drive\n"
@@ -77,7 +78,21 @@ def main() -> None:
             "else:\n"
             "    WORK_DIR = Path('/content/work')\n"
             "WORK_DIR.mkdir(parents=True, exist_ok=True)\n"
-            "print('WORK_DIR:', WORK_DIR)\n"
+            "print('WORK_DIR:', WORK_DIR)\n\n"
+            "# Мгновенная проверка, что файлы задания доступны\n"
+            "req = ('train.csv.gz', 'test.csv.gz', 'sample_submission.csv', 'pack_submission.py')\n"
+            "cands = [Path(DATA_DIR)] if DATA_DIR else []\n"
+            "cands += [Path('/content'), Path('/content/data'), Path('/content/DS Bootcamp Classic ML + LLM 27w1')]\n"
+            "if Path('/content/drive/MyDrive').exists():\n"
+            "    for pat in ('train.csv.gz', '*/train.csv.gz', '*/*/train.csv.gz', '*/*/*/train.csv.gz'):\n"
+            "        cands.extend(p.parent for p in Path('/content/drive/MyDrive').glob(pat))\n"
+            "found = next((c for c in cands if c.exists() and all((c / f).exists() for f in req)), None)\n"
+            "assert found is not None, (\n"
+            "    'Файлы задания не найдены! Положи train.csv.gz, test.csv.gz, sample_submission.csv и '\n"
+            "    'pack_submission.py в одну папку на Google Диске (или в /content/) и перезапусти ячейку.'\n"
+            ")\n"
+            "DATA_DIR = str(found)\n"
+            "print('Найдены данные DATA_DIR:', DATA_DIR)\n"
         ),
     ]
 
